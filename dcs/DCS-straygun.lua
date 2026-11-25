@@ -1,4 +1,4 @@
--- DCS-straygun.lua  (Straygun 3.1 - replacement for Bamseco Raygun 2.4/2.5 export)
+-- DCS-straygun.lua  (Straygun 3.2 - replacement for Bamseco Raygun 2.4/2.5 export)
 -- Loaded from Saved Games\DCS\Scripts\Export.lua by:
 --   local dcsSg=require('lfs');dofile(dcsSg.writedir()..[[Scripts\DCS-straygun.lua]])
 --
@@ -11,9 +11,22 @@
 -- Cliffs, most mods, aircraft without a master lamp) fall back to the generic
 -- LoGetMCPState() master-warning flag.
 
+-- Performance: the cockpit is sampled 10x per second (not every frame), the aircraft
+-- type is checked every 2 s, and a blinking caution lamp is held ON so the UFC gets
+-- one USB write per real state change instead of one per blink.
+
+-- Load once per mission: a second dofile() into the same Lua state would chain our
+-- export functions to themselves and double the per-frame work.
+if STRAYGUN_EXPORT_LOADED then return end
+STRAYGUN_EXPORT_LOADED = true
+
 local RgHost = "127.0.0.1"
 local RgPort = 8124
-local RgKeepAlive = 1.0 -- seconds
+local RgKeepAlive    = 1.0  -- s, resend unchanged state this often
+local RgPollInterval = 0.1  -- s, cockpit sampling period (10 Hz)
+local RgDetectEvery  = 2.0  -- s, aircraft type check period
+local RgHoldOn       = 1.0  -- s, keep lamp ON after it was last seen lit (blink -> steady)
+local RgMaxErrorLogs = 5    -- log at most this many errors per mission
 
 -- Decoders: how to tell from a cockpit argument value whether the lamp is lit.
 local function lit(v) return v > 0.05 end
@@ -60,7 +73,9 @@ def({"UH-1H"},                                    {277})
 
 local RgSimID = string.format("%08x", os.time())
 local Rgc, RgAircraft, RgEntry
-local RgLast, RgLastSendTime = nil, 0
+local RgLast, RgLastSendTime = nil, -1e9
+local RgNextPoll, RgNextDetect, RgLastLit = 0, 0, -1e9
+local RgErrorCount = 0
 
 local PastExport = {
 	LuaExportStart = LuaExportStart,
@@ -68,13 +83,14 @@ local PastExport = {
 	LuaExportAfterNextFrame = LuaExportAfterNextFrame,
 }
 
-local function RgSend(on, force)
-	local now = LoGetModelTime and LoGetModelTime() or os.clock()
+local function RgNow()
+	return LoGetModelTime and LoGetModelTime() or 0
+end
+
+local function RgSend(on, now, force)
 	if not force and on == RgLast and (now - RgLastSendTime) < RgKeepAlive then return end
 	RgLast, RgLastSendTime = on, now
-	if Rgc then
-		pcall(function() Rgc:send(RgSimID .. ":*:404=" .. (on and "1.0" or "0.0") .. "\n") end)
-	end
+	if Rgc then Rgc:send(RgSimID .. ":*:404=" .. (on and "1.0" or "0.0") .. "\n") end
 end
 
 local function RgDetect()
@@ -83,6 +99,7 @@ local function RgDetect()
 	if self.Name ~= RgAircraft then
 		RgAircraft = self.Name
 		RgEntry = RgLamps[self.Name]
+		RgLastLit = -1e9
 		log.write('STRAYGUN.EXPORT', log.INFO, 'aircraft: ' .. tostring(self.Name) ..
 			(RgEntry and '' or ' (no lamp table, using LoGetMCPState)'))
 	end
@@ -104,6 +121,15 @@ local function RgMasterCaution()
 	return mcp ~= nil and mcp.MasterWarning == true
 end
 
+local function RgStep(now)
+	if now >= RgNextDetect or not RgAircraft then
+		RgNextDetect = now + RgDetectEvery
+		if not RgDetect() then return end
+	end
+	if RgMasterCaution() then RgLastLit = now end
+	RgSend((now - RgLastLit) <= RgHoldOn, now)
+end
+
 function LuaExportStart()
 	package.path  = package.path .. ";.\\LuaSocket\\?.lua"
 	package.cpath = package.cpath .. ";.\\LuaSocket\\?.dll"
@@ -112,21 +138,28 @@ function LuaExportStart()
 	Rgc:setpeername(RgHost, RgPort)
 	Rgc:settimeout(0)
 	RgAircraft, RgEntry, RgLast = nil, nil, nil
+	RgLastSendTime, RgNextPoll, RgNextDetect, RgLastLit, RgErrorCount = -1e9, 0, 0, -1e9, 0
 
 	if PastExport.LuaExportStart then PastExport.LuaExportStart() end
 end
 
 function LuaExportAfterNextFrame()
-	local ok, err = pcall(function()
-		if RgDetect() then RgSend(RgMasterCaution()) end
-	end)
-	if not ok then log.write('STRAYGUN.EXPORT', log.ERROR, tostring(err)) end
+	local now = RgNow()
+	-- (now < RgNextPoll - 1) catches the model clock restarting at a new mission
+	if now >= RgNextPoll or now < RgNextPoll - 1 then
+		RgNextPoll = now + RgPollInterval
+		local ok, err = pcall(RgStep, now)
+		if not ok and RgErrorCount < RgMaxErrorLogs then
+			RgErrorCount = RgErrorCount + 1
+			log.write('STRAYGUN.EXPORT', log.ERROR, tostring(err))
+		end
+	end
 
 	if PastExport.LuaExportAfterNextFrame then PastExport.LuaExportAfterNextFrame() end
 end
 
 function LuaExportStop()
-	RgSend(false, true)
+	pcall(RgSend, false, RgNow(), true)
 	if Rgc then Rgc:close(); Rgc = nil end
 
 	if PastExport.LuaExportStop then PastExport.LuaExportStop() end

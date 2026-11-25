@@ -1,5 +1,5 @@
 """
-Straygun 3.1: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
+Straygun 3.2: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
 
 Reverse-engineered behaviour of the original Raygun.exe:
   * listens for UDP datagrams on 127.0.0.1:8124 (sent by DCS-straygun.lua)
@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 
 import hid
 
-VERSION = "3.1"
+VERSION = "3.2"
 REPORT_ID = 0x04
 DEFAULTS = {
     "vid": 0x10C4,
@@ -96,15 +96,20 @@ class Light:
         self.dev = None
         self.state = None  # last state successfully written
         self.lock = threading.RLock()
+        self.next_try = 0.0  # opening scans all HID devices, so retry a missing UFC only every few s
+
+    RETRY_INTERVAL = 5.0
 
     @property
     def connected(self):
         return self.dev is not None
 
-    def open(self):
+    def open(self, force=False):
         with self.lock:
             if self.dev is not None:
                 return True
+            if not force and time.monotonic() < self.next_try:
+                return False
             try:
                 d = hid.device()
                 d.open(self.cfg["vid"], self.cfg["pid"])
@@ -113,6 +118,7 @@ class Light:
                 self.state = None
                 return True
             except (OSError, IOError):
+                self.next_try = time.monotonic() + self.RETRY_INTERVAL
                 return False
 
     def set(self, on, force=False):
@@ -159,16 +165,20 @@ def parse(datagram, cfg):
 class Bridge:
     """UDP listener -> light. mode: 'auto' follows DCS, 'on'/'off' force the lamp."""
 
+    MIN_WRITE_INTERVAL = 0.25  # s; the UFC is also DCS's game controller, so keep USB writes rare
+
     def __init__(self, cfg):
         self.cfg = cfg
         self.light = Light(cfg)
         self.mode = "auto"
         self.game_state = False
         self.last_packet = 0.0
+        self.last_write = 0.0
+        self.pending = False
         self.stop = threading.Event()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind((cfg["host"], cfg["port"]))  # raises if another instance runs
-        self.sock.settimeout(1.0)
+        self.sock.settimeout(self.MIN_WRITE_INTERVAL)
 
     @property
     def game_active(self):
@@ -181,6 +191,15 @@ class Bridge:
 
     def apply(self, force=False):
         want = {"on": True, "off": False}.get(self.mode, self.game_state)
+        if not force and want == self.light.state:
+            self.pending = False
+            return
+        now = time.monotonic()
+        if not force and now - self.last_write < self.MIN_WRITE_INTERVAL:
+            self.pending = True  # coalesce: the latest state is written on the next tick
+            return
+        self.pending = False
+        self.last_write = now
         self.light.set(want, force=force)
 
     def run(self):
@@ -191,7 +210,9 @@ class Bridge:
             try:
                 data, _ = self.sock.recvfrom(4096)
             except socket.timeout:
-                if not self.light.connected and self.light.open():
+                if self.pending:
+                    self.apply()
+                elif not self.light.connected and self.light.open():
                     self.apply(force=True)
                 continue
             except (ConnectionResetError, OSError):
@@ -283,6 +304,17 @@ def run_tray(bridge, log_path):
     icon.run()
 
 
+def lower_priority():
+    """Run below normal priority so Straygun never competes with DCS for CPU time."""
+    try:
+        import ctypes
+        BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+        k32 = ctypes.windll.kernel32
+        k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
+    except Exception:
+        pass
+
+
 def message_box(text):
     try:
         import ctypes
@@ -308,6 +340,7 @@ def main():
     if sys.stderr is not None:
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    lower_priority()
     cfg = load_settings(a.settings)
 
     if a.test or a.on or a.off:

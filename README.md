@@ -34,6 +34,8 @@ Right-click the icon for:
 - **Open log**
 - **Exit**
 
+If the cockpit's master caution blinks, the UFC lamp stays on steadily and switches off about a second after the cockpit lamp goes out. This keeps USB traffic to the UFC, which DCS is also reading as a game controller, to a minimum.
+
 Straygun reconnects by itself if you unplug and replug the UFC. You can choose during installation whether it starts with Windows.
 
 ## Supported aircraft
