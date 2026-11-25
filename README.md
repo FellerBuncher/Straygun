@@ -157,4 +157,8 @@ To run the app without building it: `uv run --with hidapi --with pystray --with 
 - **Matt Cahill, Miguel21 and PB0_Grizzlie** were credited in the original Raygun export script.
 - **[DCS-BIOS](https://github.com/DCS-Skunkworks/dcs-bios)** (DCS-Skunkworks) provided the cockpit lamp maps for all modules.
 
+## License
+
+Straygun is licensed under the [GNU General Public License v2.0](LICENSE).
+
 Straygun is not affiliated with Bamseco Oy or Eagle Dynamics. DCS World is a trademark of Eagle Dynamics SA.
