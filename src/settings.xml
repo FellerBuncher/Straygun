@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<Raygun>
+  <Controller>
+    <VendorID>0x10C4</VendorID>
+    <ProductID>0x8BE0</ProductID>
+    <Version>4660</Version>
+    <LigthOn>0x01,0x00,0x00,0x00,0x00</LigthOn>
+    <LigthOff>0x00,0x00,0x00,0x00,0x00</LigthOff>
+  </Controller>
+  <Game>
+    <Host>127.0.0.1</Host>
+    <Port>8124</Port>
+  </Game>
+  <UI>
+    <Minimized>true</Minimized>
+  </UI>
+</Raygun>
