@@ -1,6 +1,6 @@
 # Straygun
 
-**Master caution lamp support for the Bamseco A10C UFC in DCS World, for all modules.**
+**Master caution lamp support for the Buddy-Fox A10C UFC in DCS World, for all modules.**
 
 Straygun is a community replacement for **Raygun 2.5** by Bamseco Oy, which is discontinued. When the master caution or master warning lamp lights up in your DCS cockpit, Straygun lights the lamp on your physical A10C UFC panel.
 
