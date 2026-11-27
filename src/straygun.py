@@ -1,5 +1,5 @@
 """
-Straygun 3.4: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
+Straygun 3.5: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
 
 Reverse-engineered behaviour of the original Raygun.exe:
   * listens for UDP datagrams on 127.0.0.1:8124 (sent by DCS-straygun.lua)
@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 
 import hid
 
-VERSION = "3.4"
+VERSION = "3.5"
 REPORT_ID = 0x04
 DEFAULTS = {
     "vid": 0x10C4,
