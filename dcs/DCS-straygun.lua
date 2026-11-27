@@ -1,4 +1,4 @@
--- DCS-straygun.lua  (Straygun 3.2 - replacement for Bamseco Raygun 2.4/2.5 export)
+-- DCS-straygun.lua  (Straygun 3.3 - replacement for Bamseco Raygun 2.4/2.5 export)
 -- Loaded from Saved Games\DCS\Scripts\Export.lua by:
 --   local dcsSg=require('lfs');dofile(dcsSg.writedir()..[[Scripts\DCS-straygun.lua]])
 --
@@ -11,7 +11,7 @@
 -- Cliffs, most mods, aircraft without a master lamp) fall back to the generic
 -- LoGetMCPState() master-warning flag.
 
--- Performance: the cockpit is sampled 10x per second (not every frame), the aircraft
+-- Performance: the cockpit is sampled 5x per second (not every frame), the aircraft
 -- type is checked every 2 s, and a blinking caution lamp is held ON so the UFC gets
 -- one USB write per real state change instead of one per blink.
 
@@ -23,7 +23,7 @@ STRAYGUN_EXPORT_LOADED = true
 local RgHost = "127.0.0.1"
 local RgPort = 8124
 local RgKeepAlive    = 1.0  -- s, resend unchanged state this often
-local RgPollInterval = 0.1  -- s, cockpit sampling period (10 Hz)
+local RgPollInterval = 0.2  -- s, cockpit sampling period (5 Hz)
 local RgDetectEvery  = 2.0  -- s, aircraft type check period
 local RgHoldOn       = 1.0  -- s, keep lamp ON after it was last seen lit (blink -> steady)
 local RgMaxErrorLogs = 5    -- log at most this many errors per mission

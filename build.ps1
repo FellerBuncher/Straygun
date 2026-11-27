@@ -1,8 +1,12 @@
 # Builds dist\Straygun-Setup.exe (with Straygun.exe inside). Needs uv: https://docs.astral.sh/uv/
+#   .\build.ps1                     output in .\dist, temporary files in .\build
+#   .\build.ps1 -OutDir D:\tmp\sg   put both somewhere else (e.g. when this drive is short on space)
+param([string]$OutDir)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$dist = Join-Path $root 'dist'
-$work = Join-Path $root 'build'
+$base = if ($OutDir) { $OutDir } else { $root }
+$dist = Join-Path $base 'dist'
+$work = Join-Path $base 'build'
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory -Force $dist, $work | Out-Null
 

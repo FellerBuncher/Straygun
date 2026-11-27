@@ -1,5 +1,5 @@
 """
-Straygun 3.2: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
+Straygun 3.3: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
 
 Reverse-engineered behaviour of the original Raygun.exe:
   * listens for UDP datagrams on 127.0.0.1:8124 (sent by DCS-straygun.lua)
@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 
 import hid
 
-VERSION = "3.2"
+VERSION = "3.3"
 REPORT_ID = 0x04
 DEFAULTS = {
     "vid": 0x10C4,
@@ -291,7 +291,11 @@ def run_tray(bridge, log_path):
 
     def updater():
         last = None
+        next_priority = time.monotonic() + 60
         while not bridge.stop.is_set():
+            if time.monotonic() >= next_priority:  # some "game booster" tools reset it
+                lower_priority()
+                next_priority = time.monotonic() + 60
             key = "nodev" if not bridge.light.connected else ("lit" if bridge.light.state else "idle")
             if key != last:
                 icon.icon = icons[key]
