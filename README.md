@@ -130,7 +130,7 @@ Uninstalling removes all of this again. It also makes a backup of Export.lua bef
 DCS ─ Export.lua → DCS-straygun.lua ─ UDP 127.0.0.1:8124 "<id>:*:404=1.0" ─► Straygun.exe ─ USB HID ─► UFC lamp
 ```
 
-- **DCS side:** `DCS-straygun.lua` reads the cockpit lamp state every frame. It sends `404=1.0` (on) or `404=0.0` (off) whenever the state changes, plus once a second as a keep-alive. This is the same message format Raygun used.
+- **DCS side:** `DCS-straygun.lua` reads the cockpit lamp state 10 times a second. It sends `404=1.0` (on), `404=0.0` (off) or `404=0.5` (flashing) whenever the state changes, plus once a second as a keep-alive. This is the same message format Raygun used, with the flashing state added.
 - **Device:** the A10C UFC is a USB HID device: VID `0x10C4`, PID `0x8BE0`, "Bamseco Oy – A10C UFC". Its buttons work as a normal game controller and need no software.
 - **Lamp command:** a HID output report with ID **4** followed by 5 bytes. On is `04 01 00 00 00 00`, off is `04 00 00 00 00 00`.
 
