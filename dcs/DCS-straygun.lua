@@ -1,19 +1,20 @@
--- DCS-straygun.lua  (Straygun 3.3 - replacement for Bamseco Raygun 2.4/2.5 export)
+-- DCS-straygun.lua  (Straygun 3.4 - replacement for Bamseco Raygun 2.4/2.5 export)
 -- Loaded from Saved Games\DCS\Scripts\Export.lua by:
 --   local dcsSg=require('lfs');dofile(dcsSg.writedir()..[[Scripts\DCS-straygun.lua]])
 --
--- Sends "<simid>:*:404=1.0" / "404=0.0" over UDP to 127.0.0.1:8124 whenever the
--- master caution/warning state changes (plus a 1 s keep-alive). Compatible with
--- both the original Raygun.exe and Straygun.
+-- Sends "<simid>:*:404=1.0" (on), "404=0.0" (off) or "404=0.5" (flashing) over UDP
+-- to 127.0.0.1:8124 whenever the master caution/warning state changes (plus a 1 s
+-- keep-alive). Straygun flashes the UFC lamp itself for 0.5; the original
+-- Raygun.exe ignores 0.5 and keeps the lamp as it was.
 --
 -- Lamp argument numbers were taken from the DCS-BIOS cockpit maps
 -- (github.com/DCS-Skunkworks/dcs-bios). Aircraft not in the table (Flaming
 -- Cliffs, most mods, aircraft without a master lamp) fall back to the generic
 -- LoGetMCPState() master-warning flag.
 
--- Performance: the cockpit is sampled 5x per second (not every frame), the aircraft
--- type is checked every 2 s, and a blinking caution lamp is held ON so the UFC gets
--- one USB write per real state change instead of one per blink.
+-- Performance: the cockpit is sampled 5x per second (not every frame) and the aircraft
+-- type is checked every 2 s. A flashing cockpit lamp is reported once as "flashing"
+-- instead of once per blink; the UFC blink itself is timed by Straygun.
 
 -- Load once per mission: a second dofile() into the same Lua state would chain our
 -- export functions to themselves and double the per-frame work.
@@ -25,7 +26,8 @@ local RgPort = 8124
 local RgKeepAlive    = 1.0  -- s, resend unchanged state this often
 local RgPollInterval = 0.2  -- s, cockpit sampling period (5 Hz)
 local RgDetectEvery  = 2.0  -- s, aircraft type check period
-local RgHoldOn       = 1.0  -- s, keep lamp ON after it was last seen lit (blink -> steady)
+local RgHoldOn       = 1.0  -- s, keep lamp ON after it was last seen lit
+local RgFlashWindow  = 2.0  -- s, the lamp counts as flashing if it changed >= 2x in this window
 local RgMaxErrorLogs = 5    -- log at most this many errors per mission
 
 -- Decoders: how to tell from a cockpit argument value whether the lamp is lit.
@@ -75,6 +77,7 @@ local RgSimID = string.format("%08x", os.time())
 local Rgc, RgAircraft, RgEntry
 local RgLast, RgLastSendTime = nil, -1e9
 local RgNextPoll, RgNextDetect, RgLastLit = 0, 0, -1e9
+local RgPrevLit, RgChanges = nil, {}   -- recent on/off change times, for flash detection
 local RgErrorCount = 0
 
 local PastExport = {
@@ -87,10 +90,11 @@ local function RgNow()
 	return LoGetModelTime and LoGetModelTime() or 0
 end
 
-local function RgSend(on, now, force)
-	if not force and on == RgLast and (now - RgLastSendTime) < RgKeepAlive then return end
-	RgLast, RgLastSendTime = on, now
-	if Rgc then Rgc:send(RgSimID .. ":*:404=" .. (on and "1.0" or "0.0") .. "\n") end
+-- state: "1.0" on, "0.0" off, "0.5" flashing
+local function RgSend(state, now, force)
+	if not force and state == RgLast and (now - RgLastSendTime) < RgKeepAlive then return end
+	RgLast, RgLastSendTime = state, now
+	if Rgc then Rgc:send(RgSimID .. ":*:404=" .. state .. "\n") end
 end
 
 local function RgDetect()
@@ -99,7 +103,7 @@ local function RgDetect()
 	if self.Name ~= RgAircraft then
 		RgAircraft = self.Name
 		RgEntry = RgLamps[self.Name]
-		RgLastLit = -1e9
+		RgLastLit, RgPrevLit, RgChanges = -1e9, nil, {}
 		log.write('STRAYGUN.EXPORT', log.INFO, 'aircraft: ' .. tostring(self.Name) ..
 			(RgEntry and '' or ' (no lamp table, using LoGetMCPState)'))
 	end
@@ -126,8 +130,16 @@ local function RgStep(now)
 		RgNextDetect = now + RgDetectEvery
 		if not RgDetect() then return end
 	end
-	if RgMasterCaution() then RgLastLit = now end
-	RgSend((now - RgLastLit) <= RgHoldOn, now)
+	local lit = RgMasterCaution()
+	if lit then RgLastLit = now end
+	if RgPrevLit ~= nil and lit ~= RgPrevLit then RgChanges[#RgChanges + 1] = now end
+	RgPrevLit = lit
+	while RgChanges[1] and now - RgChanges[1] > RgFlashWindow do table.remove(RgChanges, 1) end
+	local state
+	if #RgChanges >= 2 then state = "0.5"                      -- flashing
+	elseif (now - RgLastLit) <= RgHoldOn then state = "1.0"     -- on
+	else state = "0.0" end                                      -- off
+	RgSend(state, now)
 end
 
 function LuaExportStart()
@@ -139,6 +151,7 @@ function LuaExportStart()
 	Rgc:settimeout(0)
 	RgAircraft, RgEntry, RgLast = nil, nil, nil
 	RgLastSendTime, RgNextPoll, RgNextDetect, RgLastLit, RgErrorCount = -1e9, 0, 0, -1e9, 0
+	RgPrevLit, RgChanges = nil, {}
 
 	if PastExport.LuaExportStart then PastExport.LuaExportStart() end
 end
@@ -159,7 +172,7 @@ function LuaExportAfterNextFrame()
 end
 
 function LuaExportStop()
-	pcall(RgSend, false, RgNow(), true)
+	pcall(RgSend, "0.0", RgNow(), true)
 	if Rgc then Rgc:close(); Rgc = nil end
 
 	if PastExport.LuaExportStop then PastExport.LuaExportStop() end

@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $AppName    = 'Straygun'
-$AppVersion = '3.3'
+$AppVersion = '3.4'
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
 $LuaName    = 'DCS-straygun.lua'
 $ExportLine = "local dcsSg=require('lfs');dofile(dcsSg.writedir()..[[Scripts\$LuaName]])"

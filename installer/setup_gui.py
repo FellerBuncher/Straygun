@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 
-VERSION = "3.3"
+VERSION = "3.4"
 CREATE_NO_WINDOW = 0x08000000
 
 

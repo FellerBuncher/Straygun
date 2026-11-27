@@ -34,7 +34,7 @@ Right-click the icon for:
 - **Open log**
 - **Exit**
 
-If the cockpit's master caution blinks, the UFC lamp stays on steadily and switches off about a second after the cockpit lamp goes out. This keeps USB traffic to the UFC, which DCS is also reading as a game controller, to a minimum.
+If the cockpit's master caution flashes, the UFC lamp flashes too: 400 ms on, 400 ms off by default. Straygun times the flash itself instead of copying every cockpit blink. This keeps USB traffic to the UFC, which DCS is also reading as a game controller, low. A steady cockpit lamp stays steady.
 
 Straygun reconnects by itself if you unplug and replug the UFC. You can choose during installation whether it starts with Windows.
 
@@ -121,6 +121,7 @@ Uninstalling removes all of this again. It also makes a backup of Export.lua bef
 |---|---|---|
 | `Controller/VendorID`, `ProductID` | `0x10C4`, `0x8BE0` | USB IDs of the UFC |
 | `Controller/LigthOn`, `LigthOff` | `0x01,0x00,…` / `0x00,0x00,…` | HID bytes sent for lamp on/off (the "Ligth" spelling is from the original) |
+| `Controller/BlinkSpeedInMilliseconds` | `400` | How long the lamp stays on, and then off, while flashing (minimum 250). Raygun 2.5 had this setting but never used it. |
 | `Game/Host`, `Game/Port` | `127.0.0.1`, `8124` | Where Straygun listens for DCS |
 
 ## How it works

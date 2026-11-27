@@ -1,5 +1,5 @@
 """
-Straygun 3.3: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
+Straygun 3.4: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
 
 Reverse-engineered behaviour of the original Raygun.exe:
   * listens for UDP datagrams on 127.0.0.1:8124 (sent by DCS-straygun.lua)
@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 
 import hid
 
-VERSION = "3.3"
+VERSION = "3.4"
 REPORT_ID = 0x04
 DEFAULTS = {
     "vid": 0x10C4,
@@ -38,7 +38,10 @@ DEFAULTS = {
     "port": 8124,
     "game_on": "404=1.0",
     "game_off": "404=0.0",
+    "game_flash": "404=0.5",
+    "blink_ms": 400,  # half-period of the UFC flash: 400 ms on, 400 ms off
 }
+MIN_BLINK_MS = 250  # never flash faster than this (keeps USB writes to the UFC low)
 
 log = logging.getLogger("straygun")
 
@@ -78,6 +81,10 @@ def load_settings(path):
         ("port", "Game/Port", int),
         ("game_on", "Game/LightOn", str),
         ("game_off", "Game/LightOff", str),
+        ("game_flash", "Game/LightFlash", str),
+        # Raygun 2.5 read this setting but never used it; Straygun uses it for the flash rate
+        ("blink_ms", "Controller/BlinkSpeedInMilliseconds", int),
+        ("blink_ms", "Game/BlinkSpeedInMilliseconds", int),
     ]:
         v = get(xpath)
         if v:
@@ -149,8 +156,11 @@ class Light:
             self.state = None
 
 
+FLASH = "flash"
+
+
 def parse(datagram, cfg):
-    """True/False for light state, or None if the packet says nothing about it.
+    """True (on), False (off), FLASH, or None if the packet says nothing about the lamp.
 
     Packet format from DCS-straygun.lua:  <simid>:*:<id>=<value>[:<id>=<value>...]\\n
     """
@@ -159,6 +169,8 @@ def parse(datagram, cfg):
         return True
     if cfg["game_off"] in tokens:
         return False
+    if cfg["game_flash"] in tokens:
+        return FLASH
     return None
 
 
@@ -176,6 +188,10 @@ class Bridge:
         self.last_write = 0.0
         self.pending = False
         self.stop = threading.Event()
+        self.lock = threading.Lock()           # serialises lamp writes from apply() and the flasher
+        self.flash_wake = threading.Event()    # wakes the flasher when flashing starts
+        self.flasher_active = False
+        self.blink_s = max(MIN_BLINK_MS, int(cfg.get("blink_ms", 400))) / 1000.0
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind((cfg["host"], cfg["port"]))  # raises if another instance runs
         self.sock.settimeout(self.MIN_WRITE_INTERVAL)
@@ -189,21 +205,47 @@ class Bridge:
         log.info("mode: %s", mode)
         self.apply(force=True)
 
+    def wanted(self):
+        """True, False or FLASH, from the tray mode and the last state DCS reported."""
+        return {"on": True, "off": False}.get(self.mode, self.game_state)
+
     def apply(self, force=False):
-        want = {"on": True, "off": False}.get(self.mode, self.game_state)
-        if not force and want == self.light.state:
+        with self.lock:
+            want = self.wanted()
+            if want == FLASH:
+                self.pending = False
+                if not self.flasher_active:  # wake it only when flashing starts, so repeated
+                    self.flash_wake.set()    # "flashing" messages don't disturb the rhythm
+                return
+            if not force and want == self.light.state:
+                self.pending = False
+                return
+            now = time.monotonic()
+            if not force and now - self.last_write < self.MIN_WRITE_INTERVAL:
+                self.pending = True  # coalesce: the latest state is written on the next tick
+                return
             self.pending = False
-            return
-        now = time.monotonic()
-        if not force and now - self.last_write < self.MIN_WRITE_INTERVAL:
-            self.pending = True  # coalesce: the latest state is written on the next tick
-            return
-        self.pending = False
-        self.last_write = now
-        self.light.set(want, force=force)
+            self.last_write = now
+            self.light.set(want, force=force)
+
+    def flasher(self):
+        """Blinks the UFC lamp while DCS reports a flashing caution: blink_s on, blink_s off."""
+        phase = False
+        while not self.stop.is_set():
+            with self.lock:
+                flashing = not self.stop.is_set() and self.wanted() == FLASH
+                self.flasher_active = flashing
+                if flashing:
+                    phase = not phase
+                    self.last_write = time.monotonic()
+                    self.light.set(phase)
+            self.flash_wake.wait(self.blink_s if flashing else 1.0)
+            self.flash_wake.clear()
 
     def run(self):
-        log.info("Straygun %s listening on udp://%s:%d", VERSION, self.cfg["host"], self.cfg["port"])
+        log.info("Straygun %s listening on udp://%s:%d (flash %d ms)", VERSION, self.cfg["host"],
+                 self.cfg["port"], int(self.blink_s * 1000))
+        threading.Thread(target=self.flasher, daemon=True).start()
         self.light.open()
         self.apply(force=True)
         while not self.stop.is_set():
@@ -224,11 +266,13 @@ class Bridge:
             if state is not None:
                 self.game_state = state
                 self.apply()
-        self.light.set(False, force=True)
-        self.light.close()
+        with self.lock:
+            self.light.set(False, force=True)
+            self.light.close()
 
     def shutdown(self):
         self.stop.set()
+        self.flash_wake.set()
         try:
             self.sock.close()
         except OSError:
@@ -265,6 +309,8 @@ def run_tray(bridge, log_path):
     def status_text(_=None):
         dev = "UFC connected" if bridge.light.connected else "UFC NOT connected"
         game = "DCS active" if bridge.game_active else "waiting for DCS"
+        if bridge.wanted() == FLASH:
+            game += ", caution flashing"
         return f"{dev} | {game}"
 
     def mode_item(label, mode):
