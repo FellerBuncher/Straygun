@@ -1,5 +1,5 @@
 """
-Straygun 3.5: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
+Straygun 3.6: replacement for Bamseco's Raygun 2.5 (A-10C UFC master caution light).
 
 Reverse-engineered behaviour of the original Raygun.exe:
   * listens for UDP datagrams on 127.0.0.1:8124 (sent by DCS-straygun.lua)
@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 
 import hid
 
-VERSION = "3.5"
+VERSION = "3.6"
 REPORT_ID = 0x04
 DEFAULTS = {
     "vid": 0x10C4,
@@ -39,9 +39,9 @@ DEFAULTS = {
     "game_on": "404=1.0",
     "game_off": "404=0.0",
     "game_flash": "404=0.5",
-    "blink_ms": 400,  # half-period of the UFC flash: 400 ms on, 400 ms off
+    "blink_ms": 167,  # half-period of the UFC flash: 167 ms on, 167 ms off (the A-10C cockpit rate, ~3 Hz)
 }
-MIN_BLINK_MS = 250  # never flash faster than this (keeps USB writes to the UFC low)
+MIN_BLINK_MS = 100  # never flash faster than this (keeps USB writes to the UFC low)
 
 log = logging.getLogger("straygun")
 
@@ -191,7 +191,7 @@ class Bridge:
         self.lock = threading.Lock()           # serialises lamp writes from apply() and the flasher
         self.flash_wake = threading.Event()    # wakes the flasher when flashing starts
         self.flasher_active = False
-        self.blink_s = max(MIN_BLINK_MS, int(cfg.get("blink_ms", 400))) / 1000.0
+        self.blink_s = max(MIN_BLINK_MS, int(cfg.get("blink_ms", DEFAULTS["blink_ms"]))) / 1000.0
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind((cfg["host"], cfg["port"]))  # raises if another instance runs
         self.sock.settimeout(self.MIN_WRITE_INTERVAL)
