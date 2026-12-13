@@ -31,12 +31,21 @@ Right-click the icon for:
 - **Auto (follow DCS)**: the normal mode.
 - **Force light ON** / **Force light OFF**: override DCS.
 - **Test (blink)**: check that the UFC responds.
+- **Check for updates**
 - **Open log**
 - **Exit**
 
 If the cockpit's master caution flashes, the UFC lamp flashes too: 167 ms on, 167 ms off by default, the same rate as the A-10C cockpit. Straygun times the flash itself instead of copying every cockpit blink. This keeps USB traffic to the UFC, which DCS is also reading as a game controller, low. A steady cockpit lamp stays steady.
 
 Straygun reconnects by itself if you unplug and replug the UFC. You can choose during installation whether it starts with Windows.
+
+Straygun is small and light: a single 60 KB program that uses the .NET Framework built into Windows. It runs at below-normal priority, uses no CPU while nothing changes, and needs only a few MB of memory.
+
+### Updates
+
+Each time Straygun starts, it asks GitHub whether there is a newer release. If there is, it downloads `Straygun-Setup.exe` from this repository's Releases page, checks it against the checksum GitHub publishes, and installs it. Your settings and autostart choice are kept. A tray message tells you when this happens.
+
+To turn this off, set `Update/CheckAtStartup` to `false` in `settings.xml`. You can still check by hand from the tray menu.
 
 ## Supported aircraft
 
@@ -95,7 +104,7 @@ Straygun writes a log to `%LOCALAPPDATA%\Programs\Straygun\Straygun.log`. You ca
 
 | Action | How |
 |---|---|
-| Install, update or repair | Run `Straygun-Setup.exe` and click **Install**. It is safe to run again at any time. |
+| Install, update or repair | Run `Straygun-Setup.exe` and click **Install**. It is safe to run again at any time. Straygun also updates itself (see **Updates** above). |
 | Uninstall | Windows Settings → Apps → **Straygun**, or run `Straygun-Setup.exe` and click **Uninstall**. |
 | Silent install | `Straygun-Setup.exe /S` (autostart on), or `Straygun-Setup.exe /S /NOAUTOSTART` |
 | Silent uninstall | `Straygun-Setup.exe /UNINSTALL` |
@@ -103,7 +112,7 @@ Straygun writes a log to `%LOCALAPPDATA%\Programs\Straygun\Straygun.log`. You ca
 <details>
 <summary>What the installer changes</summary>
 
-- It copies `Straygun.exe` to `%LOCALAPPDATA%\Programs\Straygun`. On an update it keeps your existing `settings.xml`.
+- It copies itself as `Straygun.exe` to `%LOCALAPPDATA%\Programs\Straygun`. The setup program and the tray app are the same file. On an update it keeps your existing `settings.xml`.
 - For every `Saved Games\DCS*` folder (release and openbeta):
   - It copies `DCS-straygun.lua` into `Scripts\`.
   - It adds one loader line to `Scripts\Export.lua`, but only if that line is missing. A timestamped `.bak` copy is made before any change. Lines from other tools (SRS, Tacview, DCS-BIOS, Stream Deck and so on) are left alone.
@@ -123,6 +132,7 @@ Uninstalling removes all of this again. It also makes a backup of Export.lua bef
 | `Controller/LigthOn`, `LigthOff` | `0x01,0x00,…` / `0x00,0x00,…` | HID bytes sent for lamp on/off (the "Ligth" spelling is from the original) |
 | `Controller/BlinkSpeedInMilliseconds` | `167` | How long the lamp stays on, and then off, while flashing (minimum 100). Set 400 for a slower, calmer flash. Raygun 2.5 had this setting but never used it. |
 | `Game/Host`, `Game/Port` | `127.0.0.1`, `8124` | Where Straygun listens for DCS |
+| `Update/CheckAtStartup` | `true` | Check GitHub for a newer version at startup and install it |
 
 ## How it works
 
@@ -138,21 +148,25 @@ The protocol was worked out from Raygun 2.5 so the hardware stays usable now tha
 
 ## Building from source
 
-Requirements: Windows and [uv](https://docs.astral.sh/uv/). uv fetches Python, PyInstaller, hidapi, pystray and Pillow automatically.
+Requirements: Windows only. The build uses the C# compiler that comes with the .NET Framework in Windows, so there is nothing to install.
 
 ```powershell
 .\build.ps1
 ```
 
-This writes `dist\Straygun-Setup.exe`, with `Straygun.exe` and the DCS script bundled inside.
+This writes `dist\Straygun-Setup.exe`, with the DCS script and the default `settings.xml` built in.
 
-| Folder | Contents |
+| File in `src\` | Contents |
 |---|---|
-| `src\` | the tray app (`straygun.py`), its icon and the default `settings.xml` |
-| `dcs\` | the DCS export script (`DCS-straygun.lua`) |
-| `installer\` | `Setup.ps1` (install, update and uninstall logic) and `setup_gui.py` (the setup window) |
+| `Program.cs` | start-up, command line, tray icon and setup window |
+| `Bridge.cs` | settings, log, and the DCS (UDP) to UFC (USB) bridge |
+| `Hid.cs` | the USB HID output to the UFC |
+| `Setup.cs` | install, update and uninstall |
+| `Updater.cs` | the GitHub self-update |
 
-To run the app without building it: `uv run --with hidapi --with pystray --with pillow python src\straygun.py --console`
+The DCS export script is in `dcs\DCS-straygun.lua`.
+
+Command line: `Straygun.exe --console` runs without the tray icon and logs to the console. `--test`, `--on` and `--off` blink or set the lamp and exit. `--check-update` shows what the updater would do.
 
 ## Credits
 

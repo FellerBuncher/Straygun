@@ -1,31 +1,25 @@
-# Builds dist\Straygun-Setup.exe (with Straygun.exe inside). Needs uv: https://docs.astral.sh/uv/
-#   .\build.ps1                     output in .\dist, temporary files in .\build
-#   .\build.ps1 -OutDir D:\tmp\sg   put both somewhere else (e.g. when this drive is short on space)
+# Builds dist\Straygun-Setup.exe with the C# compiler that ships with Windows (.NET Framework 4.x).
+# The one exe is both the installer and the tray app: installed as Straygun.exe it runs the app.
+#   .\build.ps1                     output in .\dist, temporary files in .\obj
+#   .\build.ps1 -OutDir D:\tmp\sg   put both somewhere else
 param([string]$OutDir)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $base = if ($OutDir) { $OutDir } else { $root }
 $dist = Join-Path $base 'dist'
-$work = Join-Path $base 'build'
-if (Test-Path $work) { Remove-Item $work -Recurse -Force }
-New-Item -ItemType Directory -Force $dist, $work | Out-Null
+$obj  = Join-Path $base 'obj'
+New-Item -ItemType Directory -Force $dist, $obj | Out-Null
 
-# 1. the tray app
-uv run --no-project --with pyinstaller --with hidapi --with pystray --with pillow `
-    pyinstaller --noconfirm --onefile --noconsole --name Straygun `
-    --icon "$root\src\straygun.ico" --hidden-import pystray._win32 `
-    --distpath "$work\app-dist" --workpath "$work\app" --specpath $work "$root\src\straygun.py"
-if ($LASTEXITCODE) { throw "app build failed" }
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if (-not (Test-Path $csc)) { $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
 
-# 2. the installer, with the app and the DCS export script bundled in
-$payload = Join-Path $work 'files'
-New-Item -ItemType Directory -Force $payload | Out-Null
-Copy-Item "$work\app-dist\Straygun.exe", "$root\dcs\DCS-straygun.lua", "$root\src\settings.xml" $payload
-uv run --no-project --with pyinstaller `
-    pyinstaller --noconfirm --onefile --noconsole --name Straygun-Setup `
-    --icon "$root\src\straygun.ico" `
-    --add-data "$root\installer\Setup.ps1;." --add-data "$root\src\straygun.ico;." --add-data "$payload;files" `
-    --distpath $dist --workpath "$work\setup" --specpath $work "$root\installer\setup_gui.py"
-if ($LASTEXITCODE) { throw "setup build failed" }
+$exe = Join-Path $dist 'Straygun-Setup.exe'
+$src = Get-ChildItem "$root\src\*.cs" | ForEach-Object FullName
+& $csc /nologo /target:winexe /optimize+ /platform:anycpu /debug- `
+    /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Web.Extensions.dll `
+    "/win32icon:$root\src\straygun.ico" "/win32manifest:$root\src\app.manifest" `
+    "/resource:$root\dcs\DCS-straygun.lua,DCS-straygun.lua" "/resource:$root\src\settings.xml,settings.xml" `
+    "/out:$exe" @src
+if ($LASTEXITCODE) { throw "compile failed" }
 
-Get-Item "$dist\Straygun-Setup.exe" | Select-Object FullName, Length
+Get-Item $exe | Select-Object FullName, Length
