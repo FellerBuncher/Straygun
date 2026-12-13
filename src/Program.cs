@@ -21,14 +21,14 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Straygun")]
 [assembly: AssemblyProduct("Straygun")]
 [assembly: AssemblyDescription("DCS master caution light for the A-10C UFC")]
-[assembly: AssemblyVersion("4.0.0.0")]
-[assembly: AssemblyFileVersion("4.0.0.0")]
+[assembly: AssemblyVersion("4.1.0.0")]
+[assembly: AssemblyFileVersion("4.1.0.0")]
 
 namespace Straygun
 {
     static class Program
     {
-        public const string Version = "4.0";
+        public const string Version = "4.1";
         public static string AppDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
 
         [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
@@ -63,13 +63,19 @@ namespace Straygun
             {
                 bool update = args.Contains("/UPDATE");
                 Setup.WaitForOldApp = update;
+                Log.Path = Path.Combine(Setup.InstallDir, "Straygun.log");   // silent setup reports to the app's log
                 try
                 {
                     bool? auto = update ? (bool?)null : !args.Contains("/NOAUTOSTART");
                     if (update && !Setup.IsInstalled) auto = true;
-                    Setup.Install(auto, Environment.GetEnvironmentVariable("STRAYGUN_TEST_NOSTART") == null, delegate { });
+                    Setup.Install(auto, Environment.GetEnvironmentVariable("STRAYGUN_TEST_NOSTART") == null, delegate (string s) { Log.Info("setup: {0}", s.Trim()); });
                 }
-                catch (Exception e) { if (!update) Error("Straygun setup failed:\n" + e.Message); return 1; }
+                catch (Exception e)
+                {
+                    Log.Info("setup failed: {0}", e);
+                    if (!update) Error("Straygun setup failed:\n" + e.Message);
+                    return 1;
+                }
                 return 0;
             }
 
@@ -112,12 +118,20 @@ namespace Straygun
                 return 0;
             }
 
-            Bridge bridge;
-            try { bridge = new Bridge(cfg); }
-            catch (Exception e)
+            // Right after an update the port can stay busy for a moment (the installer may still hold
+            // an inherited copy of the old app's socket), so retry for up to 6 s before giving up.
+            Bridge bridge = null;
+            for (int attempt = 1; bridge == null; attempt++)
             {
-                Error("Cannot listen on UDP port " + cfg.Port + " (" + e.Message + ").\n\nStraygun (or the old Raygun) is probably already running.");
-                return 1;
+                try { bridge = new Bridge(cfg); }
+                catch (Exception e)
+                {
+                    if (e is System.Net.Sockets.SocketException && attempt < 24) { Thread.Sleep(250); continue; }
+                    Log.Info("cannot listen on UDP port {0}: {1}", cfg.Port, e.Message);
+                    Error("Cannot listen on UDP port " + cfg.Port + " (" + e.Message + ").\n\nStraygun (or the old Raygun) is probably already running.");
+                    return 1;
+                }
+                if (attempt > 1) Log.Info("UDP port {0} free after {1} tries", cfg.Port, attempt);
             }
 
             if (console)

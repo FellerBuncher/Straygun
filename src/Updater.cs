@@ -93,6 +93,12 @@ namespace Straygun
             return file;
         }
 
+        static void StartInstaller(string file)
+        {
+            bool inherit = Environment.GetEnvironmentVariable("STRAYGUN_TEST_INHERIT") == "1";   // testing: old 4.0 behaviour
+            Process.Start(new ProcessStartInfo(file, "/UPDATE") { UseShellExecute = !inherit, WorkingDirectory = Path.GetTempPath() });
+        }
+
         static string MarkerPath { get { return Path.Combine(Program.AppDir, "update-attempt.txt"); } }
 
         /// <summary>True if this version was already tried in the last 12 h (stops a failing update from looping).</summary>
@@ -115,6 +121,15 @@ namespace Straygun
             restart = false;
             try
             {
+                string testFile = Environment.GetEnvironmentVariable("STRAYGUN_TEST_UPDATE_FILE");   // testing: skip GitHub
+                if (!string.IsNullOrEmpty(testFile))
+                {
+                    Environment.SetEnvironmentVariable("STRAYGUN_TEST_UPDATE_FILE", null);   // the restarted app must not loop
+                    Log.Info("test update from {0}", testFile);
+                    StartInstaller(testFile);
+                    restart = true;
+                    return "Updating Straygun (test)...";
+                }
                 var r = Latest();
                 if (r == null) return manual ? "No installer found in the latest release." : null;
                 if (r.Version <= Current)
@@ -127,7 +142,7 @@ namespace Straygun
                 string file = Download(r);
                 try { File.WriteAllText(MarkerPath, r.Tag); } catch { }
                 Log.Info("starting update to {0}", r.Tag);
-                Process.Start(new ProcessStartInfo(file, "/UPDATE") { UseShellExecute = false });
+                StartInstaller(file);
                 restart = true;
                 return "Updating Straygun to " + r.Tag.TrimStart('v') + "...";
             }

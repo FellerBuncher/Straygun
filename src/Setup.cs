@@ -260,7 +260,9 @@ namespace Straygun
                     k.SetValue("EstimatedSize", (int)Math.Max(1, new FileInfo(exe).Length / 1024), RegistryValueKind.DWord);
                 }
             }
-            if (start) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dir, UseShellExecute = false });
+            // UseShellExecute: the app must not inherit this process's handles (an inherited copy of the
+            // old app's UDP socket would keep port 8124 busy)
+            if (start) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dir, UseShellExecute = true });
             say("Done. Straygun is running in the system tray.");
         }
 
