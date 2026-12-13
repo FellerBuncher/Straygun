@@ -285,7 +285,9 @@ namespace Straygun
             output = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Location = new Point(16, 136), Size = new Size(448, 140), BackColor = SystemColors.Window };
             install = new Button { Text = Setup.IsInstalled ? "Update / repair" : "Install", Location = new Point(16, 288), Size = new Size(120, 30) };
             uninstall = new Button { Text = "Uninstall", Location = new Point(144, 288), Size = new Size(100, 30), Enabled = Setup.IsInstalled };
-            var close = new Button { Text = "Close", Location = new Point(384, 288), Size = new Size(80, 30), DialogResult = DialogResult.Cancel };
+            // the window runs through Application.Run, not ShowDialog, so DialogResult alone would not close it
+            var close = new Button { Text = "Close", Location = new Point(384, 288), Size = new Size(80, 30) };
+            close.Click += delegate { Close(); };
             Controls.AddRange(new Control[] { title, info, autostart, output, install, uninstall, close });
             AcceptButton = install; CancelButton = close;
 
