@@ -144,7 +144,7 @@ DCS ─ Export.lua → DCS-straygun.lua ─ UDP 127.0.0.1:8124 "<id>:*:404=1.0" 
 - **Device:** the A10C UFC is a USB HID device: VID `0x10C4`, PID `0x8BE0`, "Bamseco Oy – A10C UFC". Its buttons work as a normal game controller and need no software.
 - **Lamp command:** a HID output report with ID **4** followed by 5 bytes. On is `04 01 00 00 00 00`, off is `04 00 00 00 00 00`.
 
-The protocol was worked out from Raygun 2.5 so the hardware stays usable now that its maker has stopped supporting it. Straygun contains no Bamseco code or binaries.
+The protocol was worked out from Raygun 2.5 so the hardware stays usable now that its maker has stopped supporting it. Straygun contains no Bamseco binaries; what it shares with Raygun is listed under [License](#license).
 
 ## Building from source
 
@@ -176,6 +176,6 @@ Command line: `Straygun.exe --console` runs without the tray icon and logs to th
 
 ## License
 
-Straygun is licensed under the [GNU General Public License v2.0](LICENSE).
+Free to use, but not to change: see [LICENSE](LICENSE). This does not cover parts made by others: `src/settings.xml` is Raygun 2.5's settings file, kept so that old settings keep working, and `DCS-straygun.lua` starts up and connects to DCS the same way as Raygun's export script.
 
 Straygun is not affiliated with Bamseco Oy or Eagle Dynamics. DCS World is a trademark of Eagle Dynamics SA.
